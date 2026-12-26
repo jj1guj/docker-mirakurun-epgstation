@@ -1,0 +1,4 @@
+[submodule "epgstation/EPGStation"]
+	path = epgstation/EPGStation
+	url = https://github.com/jj1guj/EPGStation.git
+	branch = master
