@@ -54,6 +54,10 @@ sudo docker-compose up -d
 
 ## 設定
 
+### オプションの CM カット
+
+JoinLogoScpTrialSetLinux を使った予約単位の CM カットエンコードは [docs/cm-cut.md](docs/cm-cut.md) を参照してください。通常の H.264 エンコードを残したまま、`H.264 CM Cut` を予約または手動エンコード時に選択できます。
+
 ### Mirakurun
 
 * ポート番号: 40772
