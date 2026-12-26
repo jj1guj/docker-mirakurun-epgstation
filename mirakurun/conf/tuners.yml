@@ -1,0 +1,29 @@
+- name: PX-W3PE4-T0
+  types:
+    - GR
+  command: recpt1 --strip <channel> - -
+  decoder: arib-b25-stream-test
+  isDisabled: false
+
+- name: PX-W3PE4-T1
+  types:
+    - GR
+  command: recpt1 --strip <channel> - -
+  decoder: arib-b25-stream-test
+  isDisabled: false
+
+- name: PX-W3PE4-S0
+  types:
+    - BS
+    - CS
+  command: recpt1 --strip <channel> - -
+  decoder: arib-b25-stream-test
+  isDisabled: false
+
+- name: PX-W3PE4-S1
+  types:
+    - BS
+    - CS
+  command: recpt1 --strip <channel> - -
+  decoder: arib-b25-stream-test
+  isDisabled: false

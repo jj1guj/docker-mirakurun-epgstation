@@ -1,0 +1,237 @@
+port: 8888
+mirakurunPath: http://mirakurun:40772/
+
+# dbtype: sqlite
+# sqlite:
+#   extensions:
+#     - '/hoge/regexp.dylib'
+#   regexp: true
+
+dbtype: mysql
+mysql:
+    host: mysql
+    port: 3306
+    user: epgstation
+    password: epgstation
+    database: epgstation
+
+epgUpdateIntervalTime: 10
+
+conflictPriority: 1
+recPriority: 2
+
+recordedFormat: '%YEAR%年%MONTH%月%DAY%日%HOUR%時%MIN%分%SEC%秒-%TITLE%'
+recordedFileExtension: .m2ts
+recorded:
+    - name: recorded
+      path: '%ROOT%/recorded'
+
+thumbnail: '%ROOT%/thumbnail'
+thumbnailSize: 480x270
+thumbnailPosition: 5
+encodingFinishCommand: '/usr/local/bin/node /app/config/thumbnail-after-encode.cjs'
+
+ffmpeg: /usr/local/bin/ffmpeg
+ffprobe: /usr/local/bin/ffprobe
+
+encodeProcessNum: 4
+concurrentEncodeNum: 1
+encode:
+    - name: H.264
+      cmd: '%NODE% %ROOT%/config/enc.cjs'
+      suffix: .mp4
+      rate: 4.0
+    - name: H.264 CM Cut
+      cmd: '%NODE% %ROOT%/config/enc-cm.cjs'
+      suffix: .mp4
+      rate: 2.0
+    - name: H.264 Software (rollback)
+      cmd: '%NODE% %ROOT%/config/enc-software.cjs'
+      suffix: .mp4
+      rate: 4.0
+
+urlscheme:
+    m2ts:
+        ios: vlc-x-callback://x-callback-url/stream?url=PROTOCOL%3A%2F%2FADDRESS
+        android: intent://ADDRESS#Intent;action=android.intent.action.VIEW;type=video/*;scheme=PROTOCOL;end
+    video: {}
+    download:
+        ios: vlc-x-callback://x-callback-url/download?url=PROTOCOL%3A%2F%2FADDRESS&filename=FILENAME
+
+stream:
+    live:
+        ts:
+            m2ts:
+                - name: 1080p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 256k -ac 2
+                      -vf format=nv12,hwupload,deinterlace_vaapi -c:v h264_vaapi -qp 20 -y -f mpegts pipe:1'
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 192k -ac 2
+                      -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24 -y -f mpegts pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 128k -ac 2
+                      -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26 -y -f mpegts pipe:1'
+                - name: 無変換
+
+            m2tsll:
+                - name: 1080p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
+                      -filter_hw_device qs -hwaccel qsv -hwaccel_device qs -hwaccel_output_format qsv -c:v mpeg2_qsv
+                      -f mpegts -analyzeduration 500000 -i pipe:0 -map 0:v:0 -map 0:a:0 -fflags nobuffer -flags low_delay -max_delay 250000
+                      -c:a aac -ar 48000 -b:a 256k -ac 2 -vf vpp_qsv=deinterlace=advanced:rate=frame:async_depth=1
+                      -c:v h264_qsv -global_quality 24 -profile:v main -level:v 4.1 -bf 0 -g 60 -async_depth 1
+                      -aspect 16:9 -flags +cgop -mpegts_flags +resend_headers -y -f mpegts pipe:1'
+                - name: 1080p VAAPI (rollback)
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -f mpegts -analyzeduration 500000 -i pipe:0
+                      -map 0:v:0 -map 0:a:0 -fflags nobuffer -flags low_delay -max_delay 250000
+                      -c:a aac -ar 48000 -b:a 256k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi -c:v h264_vaapi -qp 20
+                      -profile:v main -level:v 4.1 -bf 0 -g 60 -flags +cgop -mpegts_flags +resend_headers -y -f mpegts pipe:1'
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -f mpegts -analyzeduration 500000 -i pipe:0
+                      -map 0:v:0 -map 0:a:0 -fflags nobuffer -flags low_delay -max_delay 250000
+                      -c:a aac -ar 48000 -b:a 192k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -profile:v main -level:v 4.1 -bf 0 -g 60 -flags +cgop -mpegts_flags +resend_headers -y -f mpegts pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -f mpegts -analyzeduration 500000 -i pipe:0
+                      -map 0:v:0 -map 0:a:0 -fflags nobuffer -flags low_delay -max_delay 250000
+                      -c:a aac -ar 48000 -b:a 128k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
+                      -profile:v main -level:v 4.1 -bf 0 -g 60 -flags +cgop -mpegts_flags +resend_headers -y -f mpegts pipe:1'
+
+            webm:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -i pipe:0 -sn -threads 3 -c:a libvorbis -ar 48000 -b:a 192k -ac
+                      2 -c:v libvpx-vp9 -vf yadif,scale=-2:720 -b:v 3000k -deadline realtime -speed 4 -cpu-used -8 -y -f
+                      webm pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -i pipe:0 -sn -threads 2 -c:a libvorbis -ar 48000 -b:a 128k -ac
+                      2 -c:v libvpx-vp9 -vf yadif,scale=-2:480 -b:v 1500k -deadline realtime -speed 4 -cpu-used -8 -y -f
+                      webm pipe:1'
+
+            mp4:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 192k -ac 2
+                      -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 128k -ac 2
+                      -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
+                      -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
+
+            hls:
+                - name: 1080p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
+                      -filter_hw_device qs -hwaccel qsv -hwaccel_device qs -hwaccel_output_format qsv -c:v mpeg2_qsv
+                      -f mpegts -analyzeduration 500000 -i pipe:0 -map 0:v:0 -map 0:a:0 -ignore_unknown -max_muxing_queue_size 1024
+                      -f hls -hls_time 3 -hls_list_size 17 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments
+                      -c:a aac -ar 48000 -b:a 256k -ac 2 -vf vpp_qsv=deinterlace=advanced:rate=frame:async_depth=1
+                      -c:v h264_qsv -global_quality 24 -profile:v main -level:v 4.1 -bf 0 -g 60 -async_depth 1
+                      -aspect 16:9 -flags +cgop+loop-global_header %OUTPUT%'
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -map 0 -ignore_unknown
+                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_list_size 17 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments -c:a
+                      aac -ar 48000 -b:a 192k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -flags +loop-global_header %OUTPUT%'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -map 0 -ignore_unknown
+                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_list_size 17 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments -c:a
+                      aac -ar 48000 -b:a 128k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
+                      -flags +loop-global_header %OUTPUT%'
+    recorded:
+        ts:
+            webm:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -i pipe:0 -sn -threads 3 -c:a libvorbis -ar 48000 -b:a 192k -ac 2
+                      -c:v libvpx-vp9 -vf yadif,scale=-2:720 -b:v 3000k -deadline realtime -speed 4 -cpu-used -8 -y -f
+                      webm pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -i pipe:0 -sn -threads 3 -c:a libvorbis -ar 48000 -b:a 128k -ac 2
+                      -c:v libvpx-vp9 -vf yadif,scale=-2:480 -b:v 1500k -deadline realtime -speed 4 -cpu-used -8 -y -f
+                      webm pipe:1'
+
+            mp4:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 192k -ac 2 -vf
+                      format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -c:a aac -ar 48000 -b:a 128k -ac 2 -vf
+                      format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
+                      -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
+
+            hls:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -map 0 -ignore_unknown
+                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_list_size 0 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments -c:a
+                      aac -ar 48000 -b:a 192k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -flags +loop-global_header %OUTPUT%'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -map 0 -ignore_unknown
+                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_list_size 0 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments -c:a
+                      aac -ar 48000 -b:a 128k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
+                      -flags +loop-global_header %OUTPUT%'
+
+        encoded:
+            webm:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -ss %SS% -i %INPUT% -sn -threads 3 -c:a libvorbis -ar 48000 -b:a
+                      192k -ac 2 -c:v libvpx-vp9 -vf scale=-2:720 -b:v 3000k -deadline realtime -speed 4 -cpu-used -8 -y
+                      -f webm pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -ss %SS% -i %INPUT% -sn -threads 3 -c:a libvorbis -ar 48000 -b:a
+                      128k -ac 2 -c:v libvpx-vp9 -vf scale=-2:480 -b:v 1500k -deadline realtime -speed 4 -cpu-used -8 -y
+                      -f webm pipe:1'
+
+            mp4:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -ss %SS% -i %INPUT% -sn -c:a aac -ar 48000 -b:a 192k -ac
+                      2 -vf format=nv12,hwupload,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -ss %SS% -i %INPUT% -sn -c:a aac -ar 48000 -b:a 128k -ac
+                      2 -vf format=nv12,hwupload,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
+                      -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
+
+            hls:
+                - name: 720p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -ss %SS% -i %INPUT% -sn -ignore_unknown
+                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_list_size 0 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments -c:a
+                      aac -ar 48000 -b:a 192k -ac 2 -vf format=nv12,hwupload,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
+                      -flags +loop-global_header %OUTPUT%'
+                - name: 480p
+                  cmd:
+                      '%FFMPEG% -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -ss %SS% -i %INPUT% -sn -ignore_unknown
+                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_list_size 0 -hls_allow_cache 1
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments -c:a
+                      aac -ar 48000 -b:a 128k -ac 2 -vf format=nv12,hwupload,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 24
+                      -flags +loop-global_header %OUTPUT%'

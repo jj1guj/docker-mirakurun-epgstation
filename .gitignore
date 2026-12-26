@@ -5,20 +5,18 @@
 .DS_Store
 /recorded/*
 /mirakurun/data/*
-/mirakurun/conf/*
+# recpt1 などは Mirakurun コンテナの起動時に startup がビルドする。管理するのは startup だけ
+/mirakurun/opt/bin/*
+!/mirakurun/opt/bin/startup
 /epgstation/custom.Dockerfile
 /epgstation/thumbnail/*.jpg
 /epgstation/data/streamfiles/*.ts
 /epgstation/data/streamfiles/*.m3u8
-/epgstation/config/*
-!/epgstation/config/enc.js.template
-!/epgstation/config/enc-cm.js
-!/epgstation/config/config.yml.template
-!/epgstation/config/operatorLogConfig.sample.yml
-!/epgstation/config/epgUpdaterLogConfig.sample.yml
-!/epgstation/config/serviceLogConfig.sample.yml
+# 本番（yuna）の設定は git で管理する（docker-compose.yml、mirakurun/conf、epgstation/config）。
+# 手作業で作った退避ファイルだけは除外する。
+/epgstation/config/*.bak
+/epgstation/config/*.before-*
 /epgstation/data/*.json
-/docker-compose.yml
 /cm-analyzer/logo/*
 !/cm-analyzer/logo/README.md
 /cm-analyzer/result/*
