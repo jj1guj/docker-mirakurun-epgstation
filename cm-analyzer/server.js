@@ -12,6 +12,7 @@ const trialRoot = '/join_logo_scp_trial';
 const chapterCommand = path.join(trialRoot, 'bin', 'chapter_exe');
 const joinLogoScpCommand = path.join(trialRoot, 'bin', 'join_logo_scp');
 const joinLogoScpScript = path.join(trialRoot, 'JL', 'JL_標準.txt');
+const tsreadexCommand = path.join(trialRoot, 'bin', 'tsreadex');
 const maxBodySize = 64 * 1024;
 let busy = false;
 
@@ -56,14 +57,57 @@ const runCommand = (command, args, capture) => {
         child.stdout.on('data', capture);
         child.stderr.on('data', capture);
         child.on('error', reject);
-        child.on('close', code => {
+        child.on('close', (code, signal) => {
             if (code === 0) {
                 resolve();
             } else {
-                reject(new Error(`${path.basename(command)} exited with code ${code}`));
+                reject(new Error(`${path.basename(command)} exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
             }
         });
     });
+};
+
+// 標準出力をファイルへ書き出す（tsreadex の出力 TS 用）。標準エラーはログへ流す。
+const runCommandToFile = (command, args, outputFile, capture) => {
+    return new Promise((resolve, reject) => {
+        const output = fs.openSync(outputFile, 'w');
+        const child = spawn(command, args, {
+            cwd: trialRoot,
+            stdio: ['ignore', output, 'pipe'],
+        });
+
+        child.stderr.on('data', capture);
+        child.on('error', error => {
+            fs.closeSync(output);
+            reject(error);
+        });
+        child.on('close', (code, signal) => {
+            fs.closeSync(output);
+            if (code === 0) {
+                resolve();
+            } else {
+                reject(new Error(`${path.basename(command)} exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
+            }
+        });
+    });
+};
+
+const writeInputAvs = (inputAvs, tsFile) => {
+    fs.writeFileSync(inputAvs, [
+        `TSFilePath=${JSON.stringify(tsFile)}`,
+        'LWLibavVideoSource(TSFilePath, repeat=true, dominance=1)',
+        'AudioDub(last,LWLibavAudioSource(TSFilePath, stream_index=1, av_sync=true))',
+        '',
+    ].join('\n'));
+};
+
+const runChapterExe = (inputAvs, chapterFile, capture) => {
+    return runCommand(chapterCommand, [
+        '-v', inputAvs,
+        '-s', '8',
+        '-e', '4',
+        '-o', chapterFile,
+    ], capture);
 };
 
 const analyze = body => {
@@ -99,12 +143,7 @@ const analyze = body => {
         fs.mkdirSync(jobDirectory, { recursive: true });
         fs.mkdirSync(resultDirectory, { recursive: true });
         fs.symlinkSync(input, linkedInput);
-        fs.writeFileSync(inputAvs, [
-            `TSFilePath=${JSON.stringify(linkedInput)}`,
-            'LWLibavVideoSource(TSFilePath, repeat=true, dominance=1)',
-            'AudioDub(last,LWLibavAudioSource(TSFilePath, stream_index=1, av_sync=true))',
-            '',
-        ].join('\n'));
+        writeInputAvs(inputAvs, linkedInput);
 
         let logTail = '';
 
@@ -116,12 +155,27 @@ const analyze = body => {
 
         (async () => {
             try {
-                await runCommand(chapterCommand, [
-                    '-v', inputAvs,
-                    '-s', '8',
-                    '-e', '4',
-                    '-o', chapterFile,
-                ], capture);
+                try {
+                    await runChapterExe(inputAvs, chapterFile, capture);
+                } catch (error) {
+                    // データ放送や中身の無い副音声などを含む TS で、L-SMASH Works（liblsmashsource）が
+                    // 索引作成中に落ちることがある。映像・主音声以外のパケットを取りのぞいた TS で 1 回だけやり直す。
+                    // tsreadex はパケットを組み直さないので、映像のフレーム番号は元の TS と同じになる
+                    // （ffmpeg -c copy で再多重化すると先頭の不完全なフレームが落ち、CM 境界がずれる）。
+                    capture(`chapter_exe failed (${error.message}); retrying with tsreadex-filtered TS\n`);
+                    const filteredInput = path.join(jobDirectory, safeName + '.filtered.ts');
+                    await runCommandToFile(tsreadexCommand, [
+                        '-x', '18/38/39',
+                        '-n', '-1',
+                        '-b', '2',
+                        '-c', '2',
+                        '-u', '2',
+                        input,
+                    ], filteredInput, capture);
+                    writeInputAvs(inputAvs, filteredInput);
+                    fs.rmSync(chapterFile, { force: true });
+                    await runChapterExe(inputAvs, chapterFile, capture);
+                }
                 capture('join_logo_scp: analyzing without logo data\n');
                 await runCommand(joinLogoScpCommand, [
                     '-inscp', chapterFile,

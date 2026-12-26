@@ -74,6 +74,9 @@ services:
             - epgstation:ro
         volumes:
             - ./cm-analyzer/result:/join_logo_scp_trial/result
+        # chapter_exe が落ちたときに core ファイル（数百 MB）を result/ に残さない
+        ulimits:
+            core: 0
         environment:
             TZ: "Asia/Tokyo"
         restart: always

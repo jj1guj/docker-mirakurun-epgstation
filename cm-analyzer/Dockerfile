@@ -7,6 +7,8 @@ FROM ${AVISYNTH_IMAGE} AS build
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG TRIALSET_REF=aabb505
+# chapter_exe（L-SMASH Works）が読めない TS から映像・主音声以外を取りのぞくのに使う（server.js）
+ARG TSREADEX_REF=a82528ccb698fcd07b4da1bb2243e63d685c34a7
 
 ENV TZ=Asia/Tokyo
 
@@ -23,7 +25,12 @@ RUN apt-get update && \
     cd /tmp/trialset/modules/join_logo_scp/src && \
     make && \
     mv join_logo_scp /tmp/trialset/modules/join_logo_scp_trial/bin/ && \
-    mv /tmp/trialset/modules/join_logo_scp_trial /join_logo_scp_trial
+    mv /tmp/trialset/modules/join_logo_scp_trial /join_logo_scp_trial && \
+    git clone https://github.com/xtne6f/tsreadex.git /tmp/tsreadex && \
+    cd /tmp/tsreadex && \
+    git checkout "${TSREADEX_REF}" && \
+    make && \
+    mv tsreadex /join_logo_scp_trial/bin/
 
 FROM ${AVISYNTH_IMAGE}
 
