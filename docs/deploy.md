@@ -40,16 +40,25 @@ docker compose up -d --no-build epgstation
 
 ## 戻し方
 
-v2（`jj1guj_develop` ブランチ）の構成に戻す場合：
+v2 の構成（タグ `v2-last`）に戻す場合：
+
+`v2-last` では設定ファイルが git の管理外なので、checkout すると `docker-compose.yml` や `epgstation/config` が消える。
+移行時に取ったバックアップ（下の「v2 から v3 への移行」の 1）から戻す。
+v3 で更新された DB も v2 では読めないので、移行前のダンプから戻す。
 
 ```bash
 # yuna
 cd ~/docker-mirakurun-epgstation
 docker compose down
-git checkout jj1guj_develop
-# v3 で更新された DB は v2 では読めないので、移行前のダンプから戻す（下の「v2 から v3 への移行」の 1 を参照）
-docker compose up -d
+git checkout v2-last
+tar xzf ~/epgstation-backup/files-v2.tar.gz
+docker compose up -d mysql
+docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE epgstation"'
+docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < ~/epgstation-backup/epgstation-v2.sql
+docker compose up -d --no-build
 ```
+
+v2 のイメージ（`docker-mirakurun-epgstation-epgstation`）は yuna に残っているので、ビルドし直す必要はない。
 
 ## git の設定（clone ごとに 1 回）
 
@@ -94,7 +103,7 @@ docker compose stop epgstation cm-analyzer
 git remote set-url origin https://github.com/jj1guj/docker-mirakurun-epgstation.git
 git fetch origin
 git config submodule.recurse true
-git checkout -f -b epgstation-v3 --track origin/epgstation-v3
+git checkout -f -b jj1guj_develop --track origin/jj1guj_develop
 git submodule update --init
 rm docker-compose.cm.yml epgstation/config/*.js
 git status --short
