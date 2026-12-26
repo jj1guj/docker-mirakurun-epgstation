@@ -18,16 +18,15 @@ CM analysis runs without station logo data. `chapter_exe` detects silence and sc
 
 ## Deploy to yuna
 
-Run these commands from the repository root on `yuuki`:
+The Compose file, `epgstation/config/`, and `cm-analyzer/` are tracked in this repository. Deploy them with `git pull` as described in [deploy.md](deploy.md), then build the analyzer on `yuna`:
 
 ```bash
-scp docker-compose.yml yuna:~/docker-mirakurun-epgstation/
-scp -r cm-analyzer yuna:~/docker-mirakurun-epgstation/
-scp epgstation/config/enc-cm.js epgstation/config/config.yml yuna:~/docker-mirakurun-epgstation/epgstation/config/
-ssh yuna 'cd ~/docker-mirakurun-epgstation && docker compose config --quiet && docker compose build cm-analyzer && docker compose up -d'
+cd ~/docker-mirakurun-epgstation && docker compose config --quiet && docker compose build cm-analyzer && docker compose up -d --no-build
 ```
 
-The CM analyzer is part of `docker-compose.yml`, so subsequent startup uses the normal `docker compose up -d` command. Preserve the existing `/hdd1` recording mount when applying these changes to a server-specific Compose file.
+The CM analyzer is part of `docker-compose.yml`, so subsequent startup uses the normal `docker compose up -d` command.
+
+`enc-cm.cjs` and `verify-cm-audio-sync.cjs` are the versions running on `yuna`. `enc-cm.candidate.cjs` and `verify-cm-audio-sync.candidate.cjs` are an untested alternative that decodes MPEG-2 in software so that cut frames match JoinLogoScp's LWLibav frame numbers on damaged streams. Try them only if audio/video drift appears in CM-cut output.
 
 ## Verify the analyzer
 
