@@ -22,12 +22,18 @@ docker compose up -d --no-build
 
 `config.yml` や enc スクリプトだけの変更なら、`docker compose restart epgstation` でも反映される。
 
-### EPGStation 本体や Dockerfile を変えたとき
+### イメージの中身（EPGStation 本体、Dockerfile、cm-analyzer）を変えたとき
 
 イメージは yuuki でビルドして yuna に送る（yuna ではビルドしない）。
+自前でビルドするイメージは次の 2 つ。変えた方だけビルドして送ればよい。
+
+| サービス | イメージ | 中身 |
+|---|---|---|
+| epgstation | `epgstation-local:v3` | `epgstation/`（EPGStation 本体、ffmpeg） |
+| cm-analyzer | `cm-analyzer-local:latest` | `cm-analyzer/`（JoinLogoScp、tsreadex、server.js） |
 
 ```bash
-# yuuki
+# yuuki（epgstation の例。cm-analyzer なら名前を置き換える）
 docker compose build epgstation
 docker save epgstation-local:v3 | gzip | ssh yuna 'gunzip | docker load'
 git push
@@ -35,7 +41,7 @@ git push
 # yuna
 cd ~/docker-mirakurun-epgstation
 git pull --recurse-submodules
-docker compose up -d --no-build epgstation
+docker compose up -d --no-build
 ```
 
 ## 戻し方

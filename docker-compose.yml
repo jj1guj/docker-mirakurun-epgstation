@@ -68,6 +68,8 @@ services:
             - "8889:8889"
         restart: always
     cm-analyzer:
+        # epgstation と同じく yuuki でビルドしたイメージを送って使う（docs/deploy.md）
+        image: cm-analyzer-local:latest
         build:
             context: "./cm-analyzer"
         volumes_from:
