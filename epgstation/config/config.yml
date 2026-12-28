@@ -129,6 +129,23 @@ stream:
                       -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
 
             hls:
+                # 回線の速さに合わせて再生側が画質を選ぶ。1080p は下の「1080p」と同じ画質。
+                # -b:v は再生側へ伝える目安で、画質は -global_quality で決まる。
+                - name: 自動
+                  cmd:
+                      '%FFMPEG% -re -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
+                      -filter_hw_device qs -hwaccel qsv -hwaccel_device qs -hwaccel_output_format qsv -c:v mpeg2_qsv
+                      -f mpegts -analyzeduration 500000 -i pipe:0 -ignore_unknown -max_muxing_queue_size 1024
+                      -filter_complex [0:v:0]vpp_qsv=deinterlace=advanced:rate=frame:async_depth=1,split=4[v0][s1][s2][s3];[s1]vpp_qsv=w=1280:h=720:async_depth=1[v1];[s2]vpp_qsv=w=854:h=480:async_depth=1[v2];[s3]vpp_qsv=w=640:h=360:async_depth=1[v3]
+                      -map [v1] -map 0:a:0 -map [v0] -map 0:a:0 -map [v2] -map 0:a:0 -map [v3] -map 0:a:0 -map 0:a:0
+                      -c:v h264_qsv -global_quality:v:0 26 -global_quality:v:1 24 -global_quality:v:2 28 -global_quality:v:3 30
+                      -b:v:0 3200k -b:v:1 6500k -b:v:2 1500k -b:v:3 800k
+                      -profile:v main -level:v 4.1 -bf 0 -g 60 -async_depth 1 -aspect 16:9 -flags +cgop+loop-global_header
+                      -c:a aac -ar 48000 -ac 2 -b:a:0 192k -b:a:1 256k -b:a:2 128k -b:a:3 96k -b:a:4 96k
+                      -f hls -hls_time 3 -hls_list_size 600 -hls_allow_cache 1 -hls_flags delete_segments+program_date_time
+                      -master_pl_name stream%streamNum%.m3u8
+                      -var_stream_map v:0,a:0,name:720p%SPACE%v:1,a:1,name:1080p%SPACE%v:2,a:2,name:480p%SPACE%v:3,a:3,name:360p%SPACE%a:4,name:audio
+                      -hls_segment_filename %streamFileDir%/stream%streamNum%-%v-%09d.ts %streamFileDir%/stream%streamNum%-%v.m3u8'
                 - name: 1080p
                   cmd:
                       '%FFMPEG% -re -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
