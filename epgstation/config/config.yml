@@ -38,7 +38,7 @@ encodeProcessNum: 4
 concurrentEncodeNum: 1
 encode:
     - name: H.264
-      cmd: '%NODE% %ROOT%/config/enc.cjs'
+      cmd: '%NODE% %ROOT%/config/enc.mts'
       suffix: .mp4
       rate: 4.0
     - name: H.264 CM Cut
@@ -46,7 +46,7 @@ encode:
       suffix: .mp4
       rate: 2.0
     - name: H.264 Software (rollback)
-      cmd: '%NODE% %ROOT%/config/enc-software.cjs'
+      cmd: '%NODE% %ROOT%/config/enc-software.mts'
       suffix: .mp4
       rate: 4.0
 
