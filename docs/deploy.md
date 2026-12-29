@@ -30,7 +30,7 @@ docker compose up -d --no-build
 | サービス | イメージ | 中身 |
 |---|---|---|
 | epgstation | `epgstation-local:v3` | `epgstation/`（EPGStation 本体、ffmpeg） |
-| cm-analyzer | `cm-analyzer-local:latest` | `cm-analyzer/`（JoinLogoScp、tsreadex、server.js） |
+| cm-analyzer | `cm-analyzer-local:latest` | `cm-analyzer/`（JoinLogoScp、tsreadex、server.mts） |
 
 ```bash
 # yuuki（epgstation の例。cm-analyzer なら名前を置き換える）
@@ -85,7 +85,7 @@ mkdir -p ~/epgstation-backup
 docker compose exec -T mysql sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --databases epgstation' > ~/epgstation-backup/epgstation-v2.sql
 tar czf ~/epgstation-backup/files-v2.tar.gz \
   docker-compose.yml docker-compose.cm.yml epgstation/config epgstation/data epgstation/debian.Dockerfile \
-  mirakurun/conf mirakurun/opt/bin/startup cm-analyzer/Dockerfile cm-analyzer/server.js docs/cm-cut.md
+  mirakurun/conf mirakurun/opt/bin/startup cm-analyzer/Dockerfile cm-analyzer/server.mts docs/cm-cut.md
 ls -la ~/epgstation-backup
 ```
 

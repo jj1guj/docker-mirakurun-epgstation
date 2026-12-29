@@ -1,9 +1,8 @@
-'use strict';
-
-const fs = require('fs');
-const http = require('http');
-const path = require('path');
-const spawn = require('child_process').spawn;
+// CM の位置を JoinLogoScp で求める HTTP サーバー。enc-cm.mts が POST /analyze で呼ぶ。
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
 
 const port = 3000;
 const recordedRoot = '/app/recorded';
@@ -16,20 +15,33 @@ const tsreadexCommand = path.join(trialRoot, 'bin', 'tsreadex');
 const maxBodySize = 64 * 1024;
 let busy = false;
 
-const sendJson = (response, status, body) => {
+/** 残す範囲（フレーム番号、両端を含む）。 */
+interface Range {
+    start: number;
+    end: number;
+}
+
+/** 失敗した解析。ここまでのログの末尾を応答に含める。 */
+interface AnalysisError extends Error {
+    logTail?: string;
+}
+
+type Capture = (data: Buffer | string) => void;
+
+const sendJson = (response: http.ServerResponse, status: number, body: unknown): void => {
     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     response.end(JSON.stringify(body));
 };
 
-const sanitizeName = value => {
+const sanitizeName = (value: string): string => {
     return value.replace(/[^0-9A-Za-z_.\-\u3000-\u30ff\u3400-\u9fff]/g, '_').slice(0, 180);
 };
 
-const parseTrimFile = filePath => {
+const parseTrimFile = (filePath: string): Range[] => {
     const content = fs.readFileSync(filePath, 'utf8');
-    const ranges = [];
+    const ranges: Range[] = [];
     const pattern = /Trim\(\s*(\d+)\s*,\s*(\d+)\s*\)/g;
-    let match;
+    let match: RegExpExecArray | null;
 
     while ((match = pattern.exec(content)) !== null) {
         const start = Number(match[1]);
@@ -47,7 +59,11 @@ const parseTrimFile = filePath => {
     return ranges;
 };
 
-const runCommand = (command, args, capture) => {
+const exitError = (command: string, code: number | null, signal: NodeJS.Signals | null): Error => {
+    return new Error(`${path.basename(command)} exited with ${signal ? `signal ${signal}` : `code ${code}`}`);
+};
+
+const runCommand = (command: string, args: string[], capture: Capture): Promise<void> => {
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, {
             cwd: trialRoot,
@@ -61,14 +77,14 @@ const runCommand = (command, args, capture) => {
             if (code === 0) {
                 resolve();
             } else {
-                reject(new Error(`${path.basename(command)} exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
+                reject(exitError(command, code, signal));
             }
         });
     });
 };
 
 // 標準出力をファイルへ書き出す（tsreadex の出力 TS 用）。標準エラーはログへ流す。
-const runCommandToFile = (command, args, outputFile, capture) => {
+const runCommandToFile = (command: string, args: string[], outputFile: string, capture: Capture): Promise<void> => {
     return new Promise((resolve, reject) => {
         const output = fs.openSync(outputFile, 'w');
         const child = spawn(command, args, {
@@ -76,7 +92,8 @@ const runCommandToFile = (command, args, outputFile, capture) => {
             stdio: ['ignore', output, 'pipe'],
         });
 
-        child.stderr.on('data', capture);
+        // stdio で 'pipe' を指定しているので stderr はある。
+        child.stderr!.on('data', capture);
         child.on('error', error => {
             fs.closeSync(output);
             reject(error);
@@ -86,13 +103,13 @@ const runCommandToFile = (command, args, outputFile, capture) => {
             if (code === 0) {
                 resolve();
             } else {
-                reject(new Error(`${path.basename(command)} exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
+                reject(exitError(command, code, signal));
             }
         });
     });
 };
 
-const writeInputAvs = (inputAvs, tsFile) => {
+const writeInputAvs = (inputAvs: string, tsFile: string): void => {
     fs.writeFileSync(inputAvs, [
         `TSFilePath=${JSON.stringify(tsFile)}`,
         'LWLibavVideoSource(TSFilePath, repeat=true, dominance=1)',
@@ -101,7 +118,7 @@ const writeInputAvs = (inputAvs, tsFile) => {
     ].join('\n'));
 };
 
-const runChapterExe = (inputAvs, chapterFile, capture) => {
+const runChapterExe = (inputAvs: string, chapterFile: string, capture: Capture): Promise<void> => {
     return runCommand(chapterCommand, [
         '-v', inputAvs,
         '-s', '8',
@@ -110,7 +127,7 @@ const runChapterExe = (inputAvs, chapterFile, capture) => {
     ], capture);
 };
 
-const analyze = body => {
+const analyze = (body: { input?: unknown; jobName?: unknown }): Promise<{ ranges: Range[]; log: string }> => {
     return new Promise((resolve, reject) => {
         if (typeof body.input !== 'string' || typeof body.jobName !== 'string') {
             reject(new Error('input and jobName are required'));
@@ -147,7 +164,7 @@ const analyze = body => {
 
         let logTail = '';
 
-        const capture = data => {
+        const capture: Capture = data => {
             const text = String(data);
             process.stdout.write(text);
             logTail = (logTail + text).slice(-65536);
@@ -162,7 +179,7 @@ const analyze = body => {
                     // 索引作成中に落ちることがある。映像・主音声以外のパケットを取りのぞいた TS で 1 回だけやり直す。
                     // tsreadex はパケットを組み直さないので、映像のフレーム番号は元の TS と同じになる
                     // （ffmpeg -c copy で再多重化すると先頭の不完全なフレームが落ち、CM 境界がずれる）。
-                    capture(`chapter_exe failed (${error.message}); retrying with tsreadex-filtered TS\n`);
+                    capture(`chapter_exe failed (${(error as Error).message}); retrying with tsreadex-filtered TS\n`);
                     const filteredInput = path.join(jobDirectory, safeName + '.filtered.ts');
                     await runCommandToFile(tsreadexCommand, [
                         '-x', '18/38/39',
@@ -186,7 +203,7 @@ const analyze = body => {
                 const ranges = parseTrimFile(trimFile);
                 resolve({ ranges, log: logTail });
             } catch (error) {
-                error.logTail = logTail;
+                (error as AnalysisError).logTail = logTail;
                 reject(error);
             } finally {
                 fs.rmSync(jobDirectory, { recursive: true, force: true });
@@ -212,7 +229,7 @@ const server = http.createServer((request, response) => {
     }
 
     let rawBody = '';
-    request.on('data', chunk => {
+    request.on('data', (chunk: Buffer) => {
         rawBody += chunk;
         if (Buffer.byteLength(rawBody) > maxBodySize) {
             request.destroy();
@@ -221,12 +238,12 @@ const server = http.createServer((request, response) => {
     request.on('end', async () => {
         busy = true;
         try {
-            const result = await analyze(JSON.parse(rawBody));
+            const result = await analyze(JSON.parse(rawBody) as { input?: unknown; jobName?: unknown });
             sendJson(response, 200, result);
         } catch (error) {
             sendJson(response, 500, {
-                error: error.message,
-                log: error.logTail || '',
+                error: (error as AnalysisError).message,
+                log: (error as AnalysisError).logTail || '',
             });
         } finally {
             busy = false;

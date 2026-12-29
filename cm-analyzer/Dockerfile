@@ -7,7 +7,7 @@ FROM ${AVISYNTH_IMAGE} AS build
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG TRIALSET_REF=aabb505
-# chapter_exe（L-SMASH Works）が読めない TS から映像・主音声以外を取りのぞくのに使う（server.js）
+# chapter_exe（L-SMASH Works）が読めない TS から映像・主音声以外を取りのぞくのに使う（server.mts）
 ARG TSREADEX_REF=a82528ccb698fcd07b4da1bb2243e63d685c34a7
 
 ENV TZ=Asia/Tokyo
@@ -43,7 +43,7 @@ WORKDIR /join_logo_scp_trial
 
 COPY --from=build /join_logo_scp_trial /join_logo_scp_trial
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY server.js /usr/local/bin/cm-analyzer-server.js
+COPY server.mts /usr/local/bin/cm-analyzer-server.mts
 
 RUN apt-get update && \
     apt-get install --no-install-recommends -y libboost-filesystem-dev libboost-program-options-dev libboost-system-dev && \
@@ -53,4 +53,4 @@ RUN apt-get update && \
 
 EXPOSE 3000
 
-ENTRYPOINT ["node", "/usr/local/bin/cm-analyzer-server.js"]
+ENTRYPOINT ["node", "/usr/local/bin/cm-analyzer-server.mts"]
