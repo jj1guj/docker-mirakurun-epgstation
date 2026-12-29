@@ -1,25 +1,45 @@
-'use strict';
+// CM を除いて QSV で H.264 にエンコードする。CM の位置は cm-analyzer（JoinLogoScp）に求めさせる。
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import http from 'node:http';
+import path from 'node:path';
 
-const execFile = require('child_process').execFile;
-const http = require('http');
-const spawn = require('child_process').spawn;
-const path = require('path');
-
-const ffmpeg = process.env.FFMPEG;
-const ffprobe = process.env.FFPROBE;
-const input = process.env.INPUT;
-const output = process.env.OUTPUT;
-const isDualMono = parseInt(process.env.AUDIOCOMPONENTTYPE, 10) === 2;
+const ffmpeg = process.env.FFMPEG ?? '';
+const ffprobe = process.env.FFPROBE ?? '';
+const input = process.env.INPUT ?? '';
+const output = process.env.OUTPUT ?? '';
+const isDualMono = parseInt(process.env.AUDIOCOMPONENTTYPE ?? '', 10) === 2;
 const analyzerHost = process.env.CM_ANALYZER_HOST || 'cm-analyzer';
 const analyzerPort = parseInt(process.env.CM_ANALYZER_PORT || '3000', 10);
-let activeChild = null;
-let activeRequest = null;
+let activeChild: ChildProcess | null = null;
+let activeRequest: http.ClientRequest | null = null;
 
-const emitProgress = (percent, log) => {
+/** 残す範囲（フレーム番号、両端を含む）。 */
+interface Range {
+    start: number;
+    end: number;
+}
+
+interface MediaInfo {
+    duration: number;
+    frameRate: number;
+    videoStartTime: number;
+    audioStartTime: number;
+    audioOffset: number;
+    audioSampleRate: number;
+}
+
+interface ProbeStream {
+    codec_type: string;
+    avg_frame_rate: string;
+    start_time: string;
+    sample_rate: string;
+}
+
+const emitProgress = (percent: number, log: string): void => {
     console.log(JSON.stringify({ type: 'progress', percent, log }));
 };
 
-const getMediaInfo = filePath => {
+const getMediaInfo = (filePath: string): Promise<MediaInfo> => {
     return new Promise((resolve, reject) => {
         const args = [
             '-v', 'error',
@@ -34,12 +54,13 @@ const getMediaInfo = filePath => {
             }
 
             try {
-                const result = JSON.parse(stdout);
+                const result = JSON.parse(stdout) as { format: { duration: string }; streams: ProbeStream[] };
                 const duration = parseFloat(result.format.duration);
-                const videoStream = result.streams.find(stream => stream.codec_type === 'video');
-                const audioStream = result.streams.find(stream => stream.codec_type === 'audio');
+                // 映像か音声が無ければ、下で読むときの例外で失敗にする。
+                const videoStream = result.streams.find(stream => stream.codec_type === 'video')!;
+                const audioStream = result.streams.find(stream => stream.codec_type === 'audio')!;
                 const rateParts = videoStream.avg_frame_rate.split('/').map(Number);
-                const frameRate = rateParts[0] / rateParts[1];
+                const frameRate = (rateParts[0] ?? NaN) / (rateParts[1] ?? NaN);
                 const videoStartTime = parseFloat(videoStream.start_time);
                 const audioStartTime = parseFloat(audioStream.start_time);
                 const audioSampleRate = parseInt(audioStream.sample_rate, 10);
@@ -55,7 +76,7 @@ const getMediaInfo = filePath => {
     });
 };
 
-const requestAnalysis = () => {
+const requestAnalysis = (): Promise<unknown> => {
     return new Promise((resolve, reject) => {
         const channelName = process.env.CHANNELNAME || 'unknown';
         const recordedId = process.env.RECORDEDID || Date.now().toString(10);
@@ -76,13 +97,13 @@ const requestAnalysis = () => {
         }, response => {
             let responseBody = '';
             response.setEncoding('utf8');
-            response.on('data', chunk => {
+            response.on('data', (chunk: string) => {
                 responseBody += chunk;
             });
             response.on('end', () => {
                 activeRequest = null;
                 try {
-                    const result = JSON.parse(responseBody);
+                    const result = JSON.parse(responseBody) as { ranges?: unknown; error?: string; log?: string };
                     if (response.statusCode !== 200) {
                         throw new Error(`${result.error || 'CM analysis failed'}\n${result.log || ''}`);
                     }
@@ -102,22 +123,24 @@ const requestAnalysis = () => {
     });
 };
 
-const validateRanges = (ranges, mediaInfo) => {
+/** 解析結果を確かめ、残す長さ（秒）を返す。 */
+const validateRanges = (ranges: unknown, mediaInfo: MediaInfo): { ranges: Range[]; retainedDuration: number } => {
     if (!Array.isArray(ranges) || ranges.length === 0) {
         throw new Error('CM analyzer returned no ranges');
     }
 
     let previousEnd = -1;
     let retainedFrames = 0;
-    for (const range of ranges) {
-        if (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 0 || range.end < range.start) {
+    for (const range of ranges as Partial<Range>[]) {
+        const { start, end } = range;
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start === undefined || end === undefined || start < 0 || end < start) {
             throw new Error('CM analyzer returned an invalid range');
         }
-        if (range.start <= previousEnd) {
+        if (start <= previousEnd) {
             throw new Error('CM analyzer returned overlapping ranges');
         }
-        previousEnd = range.end;
-        retainedFrames += range.end - range.start + 1;
+        previousEnd = end;
+        retainedFrames += end - start + 1;
     }
 
     const retainedDuration = retainedFrames / mediaInfo.frameRate;
@@ -126,12 +149,12 @@ const validateRanges = (ranges, mediaInfo) => {
         throw new Error(`Unsafe CM cut result: retained ratio ${(retainedRatio * 100).toFixed(1)}%`);
     }
 
-    return retainedDuration;
+    return { ranges: ranges as Range[], retainedDuration };
 };
 
-const createFilterGraph = (ranges, mediaInfo) => {
-    const filters = [];
-    const concatInputs = [];
+const createFilterGraph = (ranges: Range[], mediaInfo: MediaInfo): string => {
+    const filters: string[] = [];
+    const concatInputs: string[] = [];
     const videoInputs = ranges.map((range, index) => `[videoSource${index}]`).join('');
     const audioInputs = ranges.map((range, index) => `[audioSource${index}]`).join('');
     const normalizeVideo = `hwdownload,format=nv12,setpts=PTS-${mediaInfo.videoStartTime.toFixed(6)}/TB,fps=fps=${mediaInfo.frameRate}:start_time=0`;
@@ -165,7 +188,7 @@ const createFilterGraph = (ranges, mediaInfo) => {
     return filters.join(';');
 };
 
-const runEncoder = (ranges, mediaInfo, retainedDuration) => {
+const runEncoder = (ranges: Range[], mediaInfo: MediaInfo, retainedDuration: number): Promise<void> => {
     return new Promise((resolve, reject) => {
         const args = [
             '-y',
@@ -211,17 +234,17 @@ const runEncoder = (ranges, mediaInfo, retainedDuration) => {
         activeChild = child;
         let stderrBuffer = '';
 
-        child.stderr.on('data', data => {
+        child.stderr.on('data', (data: Buffer) => {
             process.stderr.write(data);
             stderrBuffer = (stderrBuffer + String(data)).slice(-8192);
             const lines = String(data).split(/[\r\n]+/);
             for (const line of lines) {
-                const match = line.match(/fps=\s*(?<fps>\d+(?:\.\d+)?).*time=(?<time>\d+:[\.\d:]+).*speed=\s*(?<speed>\d+(?:\.\d+)?)x/);
-                if (match === null) continue;
+                const groups = line.match(/fps=\s*(?<fps>\d+(?:\.\d+)?).*time=(?<time>\d+:[\.\d:]+).*speed=\s*(?<speed>\d+(?:\.\d+)?)x/)?.groups;
+                if (groups === undefined) continue;
 
-                const parts = match.groups.time.split(':').map(Number);
-                const current = parts[0] * 3600 + parts[1] * 60 + parts[2];
-                emitProgress(Math.max(0.01, Math.min(current / retainedDuration, 0.99)), `fps=${match.groups.fps} time=${match.groups.time} speed=${match.groups.speed}x`);
+                const parts = (groups.time ?? '').split(':').map(Number);
+                const current = (parts[0] ?? NaN) * 3600 + (parts[1] ?? NaN) * 60 + (parts[2] ?? NaN);
+                emitProgress(Math.max(0.01, Math.min(current / retainedDuration, 0.99)), `fps=${groups.fps} time=${groups.time} speed=${groups.speed}x`);
             }
         });
         child.on('error', reject);
@@ -240,13 +263,12 @@ const runEncoder = (ranges, mediaInfo, retainedDuration) => {
     try {
         const mediaInfo = await getMediaInfo(input);
         emitProgress(0.001, 'JoinLogoScp: analyzing CM boundaries');
-        const ranges = await requestAnalysis();
-        const retainedDuration = validateRanges(ranges, mediaInfo);
+        const { ranges, retainedDuration } = validateRanges(await requestAnalysis(), mediaInfo);
         emitProgress(0.01, `JoinLogoScp: retained ${retainedDuration.toFixed(1)} of ${mediaInfo.duration.toFixed(1)} seconds, audio offset ${mediaInfo.audioOffset.toFixed(3)} seconds, AAC delay ${(1024 / mediaInfo.audioSampleRate * 1000).toFixed(1)} ms`);
         await runEncoder(ranges, mediaInfo, retainedDuration);
         emitProgress(1, 'CM cut encode completed');
     } catch (error) {
-        console.error(error.stack || error);
+        console.error((error instanceof Error && error.stack) || error);
         process.exitCode = 1;
     }
 })();

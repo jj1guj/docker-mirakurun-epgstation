@@ -42,7 +42,7 @@ encode:
       suffix: .mp4
       rate: 4.0
     - name: H.264 CM Cut
-      cmd: '%NODE% %ROOT%/config/enc-cm.cjs'
+      cmd: '%NODE% %ROOT%/config/enc-cm.mts'
       suffix: .mp4
       rate: 2.0
     - name: H.264 Software (rollback)

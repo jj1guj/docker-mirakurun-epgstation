@@ -33,7 +33,7 @@ The CM analyzer is part of `docker-compose.yml`, so subsequent startup uses the 
 
 When `chapter_exe` fails on a recording (L-SMASH Works can crash while indexing streams with data broadcasting or an empty secondary audio track), the analyzer retries once with a copy filtered by `tsreadex` that keeps only the video and the main audio. `tsreadex` does not repacketize the video, so frame numbers stay identical to the original recording.
 
-`enc-cm.cjs` and `verify-cm-audio-sync.cjs` are the versions running on `yuna`. `enc-cm.candidate.cjs` and `verify-cm-audio-sync.candidate.cjs` are an untested alternative that decodes MPEG-2 in software so that cut frames match JoinLogoScp's LWLibav frame numbers on damaged streams. Try them only if audio/video drift appears in CM-cut output.
+`enc-cm.mts` and `verify-cm-audio-sync.cjs` are the versions running on `yuna`. `enc-cm.candidate.mts` and `verify-cm-audio-sync.candidate.cjs` are an untested alternative that decodes MPEG-2 in software so that cut frames match JoinLogoScp's LWLibav frame numbers on damaged streams. Try them only if audio/video drift appears in CM-cut output.
 
 ## Verify the analyzer
 
