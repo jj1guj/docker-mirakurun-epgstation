@@ -1,7 +1,13 @@
-'use strict';
+// CM カットの出力が元の録画と音ずれしていないかを、範囲ごとに音声の波形と映像のフレームを比べて確かめる。
+// SOURCE（元の録画）、OUTPUT（CM カットの出力）、TRIM_FILE（JoinLogoScp の Trim）を環境変数で渡して手で動かす。
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 
-const execFileSync = require('child_process').execFileSync;
-const fs = require('fs');
+interface ProbeStream {
+    codec_type: string;
+    avg_frame_rate: string;
+    start_time: string;
+}
 
 const ffmpeg = process.env.FFMPEG || '/usr/local/bin/ffmpeg';
 const ffprobe = process.env.FFPROBE || '/usr/local/bin/ffprobe';
@@ -21,29 +27,27 @@ if (!source || !output || !trimFile) {
 
 const media = JSON.parse(execFileSync(ffprobe, [
     '-v', 'error',
-    '-show_entries', 'stream=codec_type,avg_frame_rate,start_time:format=start_time',
+    '-show_entries', 'stream=codec_type,avg_frame_rate,start_time',
     '-of', 'json',
     source,
-], { encoding: 'utf8' }));
-const videoStream = media.streams.find(stream => stream.codec_type === 'video');
-const audioStream = media.streams.find(stream => stream.codec_type === 'audio');
+], { encoding: 'utf8' })) as { streams: ProbeStream[]; format: { start_time: string } };
+// 映像か音声が無ければ、下で読むときの例外で止める。
+const videoStream = media.streams.find(stream => stream.codec_type === 'video')!;
+const audioStream = media.streams.find(stream => stream.codec_type === 'audio')!;
 const rateParts = videoStream.avg_frame_rate.split('/').map(Number);
-const frameRate = rateParts[0] / rateParts[1];
-const formatStartTime = parseFloat(media.format.start_time);
-const videoStartTime = parseFloat(videoStream.start_time);
+const frameRate = (rateParts[0] ?? NaN) / (rateParts[1] ?? NaN);
 const audioOffset = parseFloat(audioStream.start_time) - parseFloat(videoStream.start_time);
-const sourceVideoSeekOffset = videoStartTime - formatStartTime;
 
-const ranges = [];
+const ranges: { start: number; end: number }[] = [];
 const trimPattern = /Trim\(\s*(\d+)\s*,\s*(\d+)\s*\)/g;
 const trimContent = fs.readFileSync(trimFile, 'utf8');
-let trimMatch;
+let trimMatch: RegExpExecArray | null;
 while ((trimMatch = trimPattern.exec(trimContent)) !== null) {
     ranges.push({ start: Number(trimMatch[1]), end: Number(trimMatch[2]) });
 }
 if (ranges.length === 0) throw new Error('No Trim ranges found');
 
-const extractAudio = (filePath, start, duration) => {
+const extractAudio = (filePath: string, start: number, duration: number): Int16Array => {
     const data = execFileSync(ffmpeg, [
         '-v', 'error',
         '-ss', Math.max(0, start).toFixed(6),
@@ -62,7 +66,7 @@ const extractAudio = (filePath, start, duration) => {
     return samples;
 };
 
-const correlate = (reference, candidate) => {
+const correlate = (reference: Int16Array, candidate: Int16Array): { delay: number; score: number } => {
     let bestOffset = 0;
     let bestScore = -Infinity;
     const searchSamples = Math.round(searchRadius * sampleRate);
@@ -73,8 +77,8 @@ const correlate = (reference, candidate) => {
         let candidateEnergy = 0;
         const length = Math.min(reference.length, candidate.length - offset);
         for (let index = 0; index < length; index++) {
-            const referenceValue = reference[index];
-            const candidateValue = candidate[index + offset];
+            const referenceValue = reference[index] ?? NaN;
+            const candidateValue = candidate[index + offset] ?? NaN;
             dot += referenceValue * candidateValue;
             referenceEnergy += referenceValue * referenceValue;
             candidateEnergy += candidateValue * candidateValue;
@@ -92,7 +96,7 @@ const correlate = (reference, candidate) => {
     };
 };
 
-const extractVideoFrame = (filePath, position) => {
+const extractVideoFrame = (filePath: string, position: number): Buffer => {
     return execFileSync(ffmpeg, [
         '-v', 'error',
         '-ss', Math.max(0, position).toFixed(6),
@@ -105,7 +109,7 @@ const extractVideoFrame = (filePath, position) => {
     ], { maxBuffer: videoFrameSize * 2 });
 };
 
-const extractVideoFrames = (filePath, start, duration) => {
+const extractVideoFrames = (filePath: string, start: number, duration: number): Buffer => {
     return execFileSync(ffmpeg, [
         '-v', 'error',
         '-ss', Math.max(0, start).toFixed(6),
@@ -118,7 +122,7 @@ const extractVideoFrames = (filePath, start, duration) => {
     ], { maxBuffer: Math.ceil(duration * frameRate + 10) * videoFrameSize });
 };
 
-const findVideoOffset = (reference, candidates) => {
+const findVideoOffset = (reference: Buffer, candidates: Buffer): { offset: number; error: number } => {
     let bestFrame = 0;
     let bestError = Infinity;
     const frameCount = Math.floor(candidates.length / videoFrameSize);
@@ -127,7 +131,7 @@ const findVideoOffset = (reference, candidates) => {
         let error = 0;
         const frameOffset = frame * videoFrameSize;
         for (let pixel = 0; pixel < videoFrameSize; pixel++) {
-            const difference = reference[pixel] - candidates[frameOffset + pixel];
+            const difference = (reference[pixel] ?? NaN) - (candidates[frameOffset + pixel] ?? NaN);
             error += difference * difference;
         }
         if (error < bestError) {
@@ -144,8 +148,7 @@ const findVideoOffset = (reference, candidates) => {
 
 console.log(`source audio offset: ${audioOffset.toFixed(6)} seconds`);
 let outputRangeStart = 0;
-for (let index = 0; index < ranges.length; index++) {
-    const range = ranges[index];
+for (const [index, range] of ranges.entries()) {
     const rangeDuration = (range.end - range.start + 1) / frameRate;
     const positionInRange = Math.min(5, rangeDuration / 2);
     const outputPosition = outputRangeStart + positionInRange;
@@ -157,7 +160,7 @@ for (let index = 0; index < ranges.length; index++) {
         probeDuration + searchRadius * 2,
     );
     const audioResult = correlate(outputAudio, sourceAudio);
-    const expectedSourceVideoPosition = range.start / frameRate + positionInRange + sourceVideoSeekOffset;
+    const expectedSourceVideoPosition = range.start / frameRate + positionInRange;
     const outputVideo = extractVideoFrame(output, outputPosition);
     const sourceVideo = extractVideoFrames(
         source,
