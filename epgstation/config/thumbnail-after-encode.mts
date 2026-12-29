@@ -1,13 +1,13 @@
-'use strict';
-
-const http = require('http');
+// CM カットのエンコードが終わったら、サムネイルを CM カット後の動画から作り直す。
+// EPGStation の encodingFinishCommand から呼ばれる。
+import http from 'node:http';
 
 const mode = process.env.MODE;
-const recordedId = parseInt(process.env.RECORDEDID, 10);
-const videoFileId = parseInt(process.env.VIDEOFILEID, 10);
+const recordedId = parseInt(process.env.RECORDEDID ?? '', 10);
+const videoFileId = parseInt(process.env.VIDEOFILEID ?? '', 10);
 const port = parseInt(process.env.EPGSTATION_PORT || '8888', 10);
 
-const request = (method, requestPath) => {
+const request = (method: string, requestPath: string): Promise<string> => {
     return new Promise((resolve, reject) => {
         const req = http.request({
             hostname: '127.0.0.1',
@@ -17,11 +17,12 @@ const request = (method, requestPath) => {
         }, response => {
             let body = '';
             response.setEncoding('utf8');
-            response.on('data', chunk => {
+            response.on('data', (chunk: string) => {
                 body += chunk;
             });
             response.on('end', () => {
-                if (response.statusCode < 200 || response.statusCode >= 300) {
+                const status = response.statusCode ?? 0;
+                if (status < 200 || status >= 300) {
                     reject(new Error(`${method} ${requestPath} returned ${response.statusCode}: ${body}`));
                     return;
                 }
@@ -33,13 +34,13 @@ const request = (method, requestPath) => {
     });
 };
 
-const getThumbnailIds = async () => {
+const getThumbnailIds = async (): Promise<unknown[]> => {
     const body = await request('GET', `/api/recorded/${recordedId}?isHalfWidth=false`);
-    const recorded = JSON.parse(body);
+    const recorded = JSON.parse(body) as { thumbnails?: unknown };
     return Array.isArray(recorded.thumbnails) ? recorded.thumbnails : [];
 };
 
-const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+const wait = (milliseconds: number): Promise<void> => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 (async () => {
     if (mode !== 'H.264 CM Cut') return;
@@ -50,7 +51,7 @@ const wait = milliseconds => new Promise(resolve => setTimeout(resolve, millisec
     const previousThumbnailIds = await getThumbnailIds();
     await request('POST', `/api/thumbnails/videos/${videoFileId}`);
 
-    let replacementThumbnailId = null;
+    let replacementThumbnailId: unknown = null;
     for (let attempt = 0; attempt < 60; attempt++) {
         await wait(500);
         const thumbnailIds = await getThumbnailIds();
@@ -65,7 +66,7 @@ const wait = milliseconds => new Promise(resolve => setTimeout(resolve, millisec
     for (const thumbnailId of previousThumbnailIds) {
         await request('DELETE', `/api/thumbnails/${thumbnailId}`);
     }
-})().catch(error => {
-    console.error(error.stack || error);
+})().catch((error: unknown) => {
+    console.error((error instanceof Error && error.stack) || error);
     process.exitCode = 1;
 });

@@ -29,7 +29,7 @@ recorded:
 thumbnail: '%ROOT%/thumbnail'
 thumbnailSize: 480x270
 thumbnailPosition: 5
-encodingFinishCommand: '/usr/local/bin/node /app/config/thumbnail-after-encode.cjs'
+encodingFinishCommand: '/usr/local/bin/node /app/config/thumbnail-after-encode.mts'
 
 ffmpeg: /usr/local/bin/ffmpeg
 ffprobe: /usr/local/bin/ffprobe
