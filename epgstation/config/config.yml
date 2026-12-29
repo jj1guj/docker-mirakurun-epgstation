@@ -141,7 +141,7 @@ stream:
                       -c:v h264_qsv -global_quality:v:0 26 -global_quality:v:1 24 -global_quality:v:2 28 -global_quality:v:3 30
                       -b:v:0 3200k -b:v:1 6500k -b:v:2 1500k -b:v:3 800k
                       -profile:v main -level:v 4.1 -bf 0 -g 60 -async_depth 1 -aspect 16:9 -flags +cgop+loop-global_header
-                      -c:a aac -ar 48000 -ac 2 -b:a:0 192k -b:a:1 256k -b:a:2 128k -b:a:3 96k -b:a:4 96k
+                      -c:a aac -ar 48000 -ac 2 -b:a:0 192k -b:a:1 256k -b:a:2 128k -b:a:3 96k -b:a:4 192k
                       -f hls -hls_time 3 -hls_init_time 1 -hls_list_size 600 -hls_allow_cache 1 -hls_flags delete_segments+program_date_time
                       -master_pl_name stream%streamNum%.m3u8
                       -var_stream_map v:0,a:0,name:720p%SPACE%v:1,a:1,name:1080p%SPACE%v:2,a:2,name:480p%SPACE%v:3,a:3,name:360p%SPACE%a:4,name:audio
