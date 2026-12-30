@@ -221,10 +221,13 @@ const runEncoder = (ranges: Range[], mediaInfo: MediaInfo, retainedDuration: num
             args.push('-map', '[cutAudio]');
         }
 
+        // キーフレームを 3 秒（90 フレーム）ごとに入れる。録画の HLS は 1080p をこの間隔で区切るため、
+        // 再生を始めたときと seek したときに最初に読む区切りが小さくなる。
         args.push(
             '-c:a', 'aac',
             '-global_quality', '24',
             '-bf', '2',
+            '-g', '90',
             '-async_depth', '1',
             '-movflags', '+faststart',
             output,
