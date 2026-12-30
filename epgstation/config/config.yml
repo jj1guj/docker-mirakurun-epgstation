@@ -254,7 +254,8 @@ stream:
                       -movflags frag_keyframe+empty_moov+faststart+default_base_moof -y -f mp4 pipe:1'
 
             hls:
-                # 1080p は録画をそのまま区切り、ほかの画質を変換する。区切りは録画のキーフレームに合わせる。
+                # 1080p は録画をそのまま、録画のキーフレームで区切る。ほかの画質は変換し、3 秒ごとのキーフレームで区切って、
+                # 再生を始めたときと seek したときに最初に読む区切りを小さくする。
                 - name: 自動
                   cmd:
                       '%FFMPEG% -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
@@ -263,7 +264,7 @@ stream:
                       -filter_complex [0:v:0]split=3[s1][s2][s3];[s1]vpp_qsv=w=1280:h=720:async_depth=1[v1];[s2]vpp_qsv=w=854:h=480:async_depth=1[v2];[s3]vpp_qsv=w=640:h=360:async_depth=1[v3]
                       -map [v1] -map 0:a:0 -map 0:v:0 -map 0:a:0 -map [v2] -map 0:a:0 -map [v3] -map 0:a:0 -map 0:a:0
                       -c:v h264_qsv -c:v:1 copy -global_quality:v:0 26 -global_quality:v:2 28 -global_quality:v:3 30
-                      -force_key_frames:v:0 source -force_key_frames:v:2 source -force_key_frames:v:3 source -forced_idr 1 -fps_mode passthrough
+                      -force_key_frames:v:0 expr:gte(t,n_forced*3) -force_key_frames:v:2 expr:gte(t,n_forced*3) -force_key_frames:v:3 expr:gte(t,n_forced*3) -forced_idr 1 -fps_mode passthrough
                       -b:v:0 3200k -b:v:2 1500k -b:v:3 800k -profile:v:0 main -profile:v:2 main -profile:v:3 main -bf 0 -g 9999 -async_depth 1
                       -c:a aac -c:a:1 copy -c:a:4 copy -ar 48000 -ac 2 -b:a:0 192k -b:a:2 128k -b:a:3 96k
                       -f hls -hls_time 3 -hls_list_size 0 -hls_allow_cache 1
