@@ -55,10 +55,19 @@ const toSeconds = (time: string): number => {
     return current;
 };
 
+/** 秒を `HH:MM:SS.ss` にする。 */
+const toTime = (seconds: number): string => {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const rest = seconds - hours * 3600 - minutes * 60;
+
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${rest.toFixed(2).padStart(5, '0')}`;
+};
+
 /**
  * FFmpeg の 1 行の log を、EPGStation のエンコード進捗の JSON にする（対象外の行は null）。
  * {"type":"progress","percent": 0.8, "log": "view log" }、percent は 1.0 で 100%。
- * time が N/A のときは、コマの数を出力のコマの速さ（outputFps）で割って経過時間にする。
+ * time が N/A のときは、コマの数を出力のコマの速さ（outputFps）で割って経過時間にし、bitrate と speed もそこから出す。
  */
 export const formatProgress = (line: string, duration: number, outputFps: number | null = null): string | null => {
     if (!line.startsWith('frame')) return null;
@@ -68,21 +77,27 @@ export const formatProgress = (line: string, duration: number, outputFps: number
     const frame = parseInt(groups.frame ?? '');
     const fps = parseFloat(groups.fps ?? '');
     const size = parseInt(groups.size ?? '');
-    const time = groups.time;
-    const bitrate = groups.bitrate ?? 'N/A';
     const drop = groups.drop == null ? 0 : parseInt(groups.drop);
-    const speed = groups.speed ?? 'N/A';
 
     let seconds: number;
-    if (time !== undefined) {
-        seconds = toSeconds(time);
+    let time: string;
+    let bitrate: string;
+    let speed: string;
+    if (groups.time !== undefined) {
+        seconds = toSeconds(groups.time);
+        time = groups.time;
+        bitrate = groups.bitrate ?? (seconds > 0 ? ((size * 8) / seconds).toFixed(1) : '0');
+        speed = groups.speed ?? (outputFps !== null && outputFps > 0 ? (fps / outputFps).toFixed(2) : '0');
     } else if (outputFps !== null && outputFps > 0) {
         seconds = frame / outputFps;
+        time = toTime(seconds);
+        bitrate = seconds > 0 ? ((size * 8) / seconds).toFixed(1) : '0';
+        speed = (fps / outputFps).toFixed(2);
     } else {
         return null;
     }
     const percent = seconds / duration;
-    const log = `frame= ${frame} fps=${fps} size=${size} time=${time ?? 'N/A'} bitrate=${bitrate} drop=${drop} speed=${speed}`;
+    const log = `frame= ${frame} fps=${fps} size=${size} time=${time} bitrate=${bitrate} drop=${drop} speed=${speed}`;
 
     return JSON.stringify({ type: 'progress', percent: percent, log: log });
 };
