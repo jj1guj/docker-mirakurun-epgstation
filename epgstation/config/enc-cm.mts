@@ -2,6 +2,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
+import { stopWithThisProcess } from './enc-progress.mts';
 
 const ffmpeg = process.env.FFMPEG ?? '';
 const ffprobe = process.env.FFPROBE ?? '';
@@ -276,7 +277,7 @@ const runEncoder = (ranges: Range[], mediaInfo: MediaInfo, retainedDuration: num
     }
 })();
 
+stopWithThisProcess(() => activeChild);
 process.on('SIGINT', () => {
     if (activeRequest !== null) activeRequest.destroy();
-    if (activeChild !== null) activeChild.kill('SIGINT');
 });
