@@ -131,6 +131,8 @@ stream:
             hls:
                 # 回線の速さに合わせて再生側が画質を選ぶ。1080p は下の「1080p」と同じ画質。
                 # -b:v は再生側へ伝える目安で、画質は -global_quality で決まる。
+                # ライブでは -hls_init_time を使わない。音声のセグメントが -hls_list_size に達すると映像が区切られなくなり、
+                # 短い音声のセグメントは再生位置を最新に近づけて先読みを減らす。
                 - name: 自動
                   cmd:
                       '%FFMPEG% -re -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
@@ -142,7 +144,7 @@ stream:
                       -b:v:0 3200k -b:v:1 6500k -b:v:2 1500k -b:v:3 800k
                       -profile:v main -level:v 4.1 -bf 0 -g 60 -async_depth 1 -aspect 16:9 -flags +cgop+loop-global_header
                       -c:a aac -ar 48000 -ac 2 -b:a:0 192k -b:a:1 256k -b:a:2 128k -b:a:3 96k -b:a:4 192k
-                      -f hls -hls_time 3 -hls_init_time 1 -hls_list_size 600 -hls_allow_cache 1 -hls_flags delete_segments+program_date_time
+                      -f hls -hls_time 2 -hls_list_size 600 -hls_allow_cache 1 -hls_flags delete_segments+program_date_time
                       -master_pl_name stream%streamNum%.m3u8
                       -var_stream_map v:0,a:0,name:720p%SPACE%v:1,a:1,name:1080p%SPACE%v:2,a:2,name:480p%SPACE%v:3,a:3,name:360p%SPACE%a:4,name:audio
                       -hls_segment_filename %streamFileDir%/stream%streamNum%-%v-%09d.ts %streamFileDir%/stream%streamNum%-%v.m3u8'
@@ -151,7 +153,7 @@ stream:
                       '%FFMPEG% -re -dual_mono_mode main -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va
                       -filter_hw_device qs -hwaccel qsv -hwaccel_device qs -hwaccel_output_format qsv -c:v mpeg2_qsv
                       -f mpegts -analyzeduration 500000 -i pipe:0 -map 0:v:0 -map 0:a:0 -ignore_unknown -max_muxing_queue_size 1024
-                      -f hls -hls_time 3 -hls_init_time 1 -hls_list_size 600 -hls_allow_cache 1
+                      -f hls -hls_time 2 -hls_list_size 600 -hls_allow_cache 1
                       -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments+program_date_time
                       -c:a aac -ar 48000 -b:a 256k -ac 2 -vf vpp_qsv=deinterlace=advanced:rate=frame:async_depth=1
                       -c:v h264_qsv -global_quality 24 -profile:v main -level:v 4.1 -bf 0 -g 60 -async_depth 1
@@ -159,14 +161,14 @@ stream:
                 - name: 720p
                   cmd:
                       '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -map 0 -ignore_unknown
-                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_init_time 1 -hls_list_size 600 -hls_allow_cache 1
+                      -max_muxing_queue_size 1024 -f hls -hls_time 2 -hls_list_size 600 -hls_allow_cache 1
                       -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments+program_date_time -c:a
                       aac -ar 48000 -b:a 192k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=720 -c:v h264_vaapi -qp 24
                       -flags +loop-global_header %OUTPUT%'
                 - name: 480p
                   cmd:
                       '%FFMPEG% -re -dual_mono_mode main -vaapi_device /dev/dri/renderD128 -i pipe:0 -sn -map 0 -ignore_unknown
-                      -max_muxing_queue_size 1024 -f hls -hls_time 3 -hls_init_time 1 -hls_list_size 600 -hls_allow_cache 1
+                      -max_muxing_queue_size 1024 -f hls -hls_time 2 -hls_list_size 600 -hls_allow_cache 1
                       -hls_segment_filename %streamFileDir%/stream%streamNum%-%09d.ts -hls_flags delete_segments+program_date_time -c:a
                       aac -ar 48000 -b:a 128k -ac 2 -vf format=nv12,hwupload,deinterlace_vaapi,scale_vaapi=w=-2:h=480 -c:v h264_vaapi -qp 26
                       -flags +loop-global_header %OUTPUT%'
