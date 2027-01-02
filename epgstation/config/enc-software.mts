@@ -33,7 +33,8 @@ if (isDualMono) {
 }
 args.push('-c:a', 'aac');
 // 字幕ストリーム設定
-args.push('-map', '0:s?', '-c:s', 'mov_text');
+// 終わりの無い字幕は mp4 に書けない長さになり、エンコードが失敗するので、1 つの表示を 15 秒までにする。
+args.push('-map', '0:s?', '-c:s', 'mov_text', '-bsf:s', 'setts=duration=min(DURATION\\,15/TB)');
 // 品質設定
 args.push('-preset', 'veryfast', '-crf', '26');
 // 出力ファイル
